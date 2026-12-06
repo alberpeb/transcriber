@@ -2,8 +2,6 @@
 
 [![CI](https://github.com/alberpeb/transcriber/actions/workflows/ci.yml/badge.svg)](https://github.com/alberpeb/transcriber/actions/workflows/ci.yml)
 
-*[Leer en castellano](README.es.md)*
-
 Turns a recording into a readable transcript with the names of who is speaking.
 Works on Linux, Windows and macOS.
 
@@ -15,7 +13,7 @@ It leaves, next to the input file (or in `-o DIR`):
 
 | File | What it is |
 |---|---|
-| `X.revisado.txt` | **The good one.** Real names, turns split where they should be, clean text. |
+| `X.revisado.txt` | **The good one** (the name is kept from v0.1). Real names, turns split where they should be, clean text. |
 | `X.speakers.txt` | Raw, with the automatic `SPEAKER_00` labels. Useful as evidence. |
 | `X.speakers.srt` | Subtitles. |
 | `X.json` | Blocks with timestamps, for further processing. |
@@ -24,8 +22,8 @@ Good for meetings, calls, interviews and long WhatsApp voice notes: everything
 runs on your machine except the last step (the names), which uses the `claude`
 CLI and is optional.
 
-The tool's own messages and the review prompt are in Spanish. Audio in any
-language Whisper supports works.
+Audio in any language Whisper supports works; the review keeps the language of
+the recording and never translates it.
 
 ## The four steps
 
@@ -293,19 +291,18 @@ real Mac.
 First, `transcriber doctor`. The pipeline never aborts halfway because of the
 review: if it cannot run, it leaves the raw version and says so.
 
-The messages below are quoted as the tool prints them, in Spanish.
-
-- **"Falta el token de HuggingFace"** or **"No pude bajar el modelo de voces"** —
+- **"The HuggingFace token for the diarization model is missing"** or
+  **"Could not download the diarization model"** —
   `HF_TOKEN` is missing, or the model conditions have not been accepted (see
   [above](#the-diarization-model-hf_token)).
 - **"Failed to authenticate"** / **"OAuth session expired"** — the CLI session
   expired. Open a terminal, run `claude` once, and launch the command again.
-- **"la revisión perdió contenido"** — the model summarized instead of
+- **"the review lost content"** — the model summarized instead of
   transcribing. The review is discarded and the raw version stays. Run it again.
 - **Mixed-up voices in the raw file** — expected with phone recordings; that is
   what step 4 is for.
-- **It comes out translated or in another language** — look at the "Idioma
-  detectado" line in the log. If it warns that detection is not reliable, pass
+- **It comes out translated or in another language** — look at the "Detected
+  language" line in the log. If it warns that detection is not reliable, pass
   the language by hand: `-l es`.
 - **Stretches are missing** — they should not be: stretches longer than 40 s
   with no text are retried separately, and the summary says how many words were
@@ -329,7 +326,7 @@ uv run pytest
 The tests cover the pure parts (speaker assignment, timestamps, gaps, language
 voting, the review guard, per-platform paths, device selection) and run on
 Linux, Windows and macOS without installing Whisper or downloading models.
-Changes are listed in the [CHANGELOG](CHANGELOG.md) (in Spanish).
+Changes are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Licenses
 

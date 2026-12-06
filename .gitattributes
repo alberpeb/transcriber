@@ -1,4 +1,4 @@
-# Todo en LF: los scripts de bash no corren con CRLF.
+# Everything in LF: bash scripts do not run with CRLF.
 * text=auto eol=lf
 *.ps1 text eol=crlf
 *.cmd text eol=crlf

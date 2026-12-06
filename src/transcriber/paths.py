@@ -1,7 +1,7 @@
-"""Dónde vive cada cosa en cada sistema operativo. Solo stdlib.
+"""Where everything lives on each operating system. Standard library only.
 
-Las funciones reciben `system`, `env` y `home` para poder testearlas sin tocar
-la máquina; sin argumentos usan los valores reales.
+The functions take `system`, `env` and `home` so they can be tested without
+touching the machine; with no arguments they use the real values.
 """
 
 import os
@@ -12,8 +12,8 @@ from pathlib import Path
 
 APP = "transcriber"
 
-# Entornos de la v0.1, instalados con `uv tool install`. Se siguen usando si
-# existen y todavía no se crearon los nuevos con `transcriber setup`.
+# v0.1 environments, installed with `uv tool install`. They keep being used if
+# they exist and the new ones have not been created with `transcriber setup`.
 LEGACY = {"asr": "whisper-ctranslate2", "diar": "pyannote-audio"}
 PYTHON_VAR = {"asr": "TRANSCRIBER_ASR_PYTHON", "diar": "TRANSCRIBER_DIAR_PYTHON"}
 
@@ -29,7 +29,7 @@ def _defaults(system, env, home):
 
 
 def data_dir(system=None, env=None, home=None) -> Path:
-    """Donde `transcriber setup` crea los entornos."""
+    """Where `transcriber setup` creates the environments."""
     system, env, home = _defaults(system, env, home)
     if env.get("TRANSCRIBER_HOME"):
         return Path(env["TRANSCRIBER_HOME"])
@@ -42,7 +42,7 @@ def data_dir(system=None, env=None, home=None) -> Path:
 
 
 def context_path(system=None, env=None, home=None) -> Path:
-    """El archivo de contexto por defecto (participantes y vocabulario)."""
+    """The default context file (participants and vocabulary)."""
     system, env, home = _defaults(system, env, home)
     if env.get("TRANSCRIBER_CONTEXT"):
         return Path(env["TRANSCRIBER_CONTEXT"])
@@ -62,8 +62,8 @@ def venv_python(env_dir, system=None) -> Path:
 
 
 def env_dir_of(python) -> Path:
-    """Raíz del venv de un intérprete. Sin resolver symlinks: en Linux y macOS
-    bin/python apunta al Python base y nos sacaría del entorno."""
+    """Root of an interpreter's venv. Symlinks are not resolved: on Linux and
+    macOS bin/python points at the base Python and would take us out of the env."""
     return Path(python).parent.parent
 
 
@@ -76,9 +76,10 @@ def site_packages(env_dir, system=None):
 
 
 def nvidia_lib_dirs(env_dir, system=None) -> list:
-    """Carpetas con las librerías de CUDA que instalan los paquetes nvidia-*-cu12.
+    """Folders with the CUDA libraries installed by the nvidia-*-cu12 packages.
 
-    En Linux son .so en nvidia/<lib>/lib; en Windows, DLL en nvidia/<lib>/bin.
+    On Linux they are .so files in nvidia/<lib>/lib; on Windows, DLLs in
+    nvidia/<lib>/bin.
     """
     system = system or platform.system()
     sp = site_packages(env_dir, system)
@@ -89,7 +90,7 @@ def nvidia_lib_dirs(env_dir, system=None) -> list:
 
 
 def has_cuda_libs(env_dir, system=None) -> bool:
-    """¿El entorno ASR tiene cuBLAS de CUDA 12? Sin eso ctranslate2 no usa la GPU."""
+    """Does the ASR env have CUDA 12 cuBLAS? Without it ctranslate2 skips the GPU."""
     return any(
         d.parent.name == "cublas" and any(d.glob("*cublas*12*"))
         for d in nvidia_lib_dirs(env_dir, system)
@@ -97,7 +98,7 @@ def has_cuda_libs(env_dir, system=None) -> bool:
 
 
 def uv_tool_dir(system=None, env=None, home=None):
-    """Directorio de `uv tool`: se lo pregunta a uv y, si no está, usa el default."""
+    """The `uv tool` directory: asks uv and, if uv is missing, uses the default."""
     system, env, home = _defaults(system, env, home)
     try:
         out = subprocess.run(
@@ -115,10 +116,10 @@ def uv_tool_dir(system=None, env=None, home=None):
 
 
 def find_env(kind, system=None, env=None, home=None, tool_dir=_ASK_UV):
-    """Intérprete del entorno `kind` ('asr' o 'diar') y de dónde salió.
+    """Interpreter of the `kind` environment ('asr' or 'diar') and where it came from.
 
-    Orden: variable de escape, entorno creado por `transcriber setup`, entorno
-    viejo de `uv tool`. Devuelve (None, "falta") si no hay ninguno.
+    Order: escape-hatch variable, environment created by `transcriber setup`,
+    old `uv tool` environment. Returns (None, "missing") if there is none.
     """
     system, env, home = _defaults(system, env, home)
     if env.get(PYTHON_VAR[kind]):
@@ -132,19 +133,20 @@ def find_env(kind, system=None, env=None, home=None, tool_dir=_ASK_UV):
         legacy = venv_python(Path(tool_dir) / LEGACY[kind], system)
         if legacy.exists():
             return legacy, "uv tool"
-    return None, "falta"
+    return None, "missing"
 
 
 def asr_child_env(python, system=None, env=None) -> dict:
-    """Entorno para lanzar el paso ASR con las librerías de CUDA 12 a la vista."""
+    """Environment to launch the ASR step with the CUDA 12 libraries in view."""
     system = system or platform.system()
     child = dict(os.environ if env is None else env)
     dirs = [str(d) for d in nvidia_lib_dirs(env_dir_of(python), system)]
     if not dirs:
         return child
     if system == "Windows":
-        # ctranslate2 carga cuBLAS y cuDNN recién al crear el modelo y las busca
-        # en el PATH; el worker además las registra con os.add_dll_directory.
+        # ctranslate2 loads cuBLAS and cuDNN only when the model is created and
+        # looks for them on the PATH; the worker also registers them with
+        # os.add_dll_directory.
         child["PATH"] = os.pathsep.join(dirs + [child.get("PATH", "")])
         child["TRANSCRIBER_DLL_DIRS"] = os.pathsep.join(dirs)
     else:
@@ -154,7 +156,7 @@ def asr_child_env(python, system=None, env=None) -> dict:
 
 
 def hf_token_file(env=None, home=None) -> Path:
-    """Donde `hf auth login` guarda el token."""
+    """Where `hf auth login` stores the token."""
     _, env, home = _defaults(None, env, home)
     if env.get("HF_TOKEN_PATH"):
         return Path(env["HF_TOKEN_PATH"])
@@ -165,11 +167,11 @@ def hf_token_file(env=None, home=None) -> Path:
 
 
 def hf_token(env=None, home=None):
-    """(token, origen) o (None, "") si no hay ni variable ni token guardado."""
+    """(token, origin), or (None, "") if there is neither a variable nor a saved token."""
     _, env, home = _defaults(None, env, home)
     for var in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
         if env.get(var, "").strip():
-            return env[var].strip(), f"variable {var}"
+            return env[var].strip(), f"{var} variable"
     path = hf_token_file(env, home)
     try:
         token = path.read_text(encoding="utf-8").strip()
@@ -179,5 +181,5 @@ def hf_token(env=None, home=None):
 
 
 def worker(name) -> Path:
-    """Ruta de un script del paquete que corre en otro intérprete (_asr.py...)."""
+    """Path of a package script that runs in another interpreter (_asr.py...)."""
     return Path(str(resources.files(APP) / name))

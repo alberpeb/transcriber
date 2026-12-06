@@ -7,6 +7,7 @@ import pytest
 import transcriber
 from transcriber import cli, pipeline, transcribe
 
+# Accented text on purpose: the outputs must be UTF-8 on every platform.
 RESULT = {
     "language": "es",
     "segments": [
@@ -36,7 +37,7 @@ def test_vtt():
     )
 
 
-def test_tsv_en_milisegundos_y_sin_tabs_en_el_texto():
+def test_tsv_in_milliseconds_and_without_tabs_in_the_text():
     assert transcribe.render("tsv", RESULT) == (
         "start\tend\ttext\n"
         "0\t4380\tBuen día, señora Muñoz.\n"
@@ -51,12 +52,12 @@ def test_json():
     assert data["segments"][1] == {"id": 1, "start": 4.96, "end": 3661.5, "text": "¿Cómo\tsalió?"}
 
 
-def test_formato_desconocido():
+def test_unknown_format():
     with pytest.raises(ValueError):
         transcribe.render("docx", RESULT)
 
 
-def test_write_outputs_all_con_espacios_en_el_nombre(tmp_path):
+def test_write_outputs_all_with_spaces_in_the_name(tmp_path):
     src = Path("WhatsApp Ptt 2026-11-19 at 11.58.49 AM.ogg")
     written = transcribe.write_outputs(RESULT, src, tmp_path, "all")
     assert [p.name for p in written] == [
@@ -74,7 +75,7 @@ def test_write_outputs_all_con_espacios_en_el_nombre(tmp_path):
                        "all", "-o", "--cpu", "--gpu"]),
     (cli.main, ["setup", "doctor", "--version"]),
 ])
-def test_help_lista_todas_las_opciones(main, options, capsys):
+def test_help_lists_every_option(main, options, capsys):
     with pytest.raises(SystemExit) as e:
         main(["--help"])
     assert e.value.code == 0
@@ -91,13 +92,13 @@ def test_setup_help(capsys):
     assert "--force" in out and "--cpu" in out and "--torch-backend" in out
 
 
-def test_archivo_inexistente_termina_con_mensaje(tmp_path):
+def test_missing_file_exits_with_a_message(tmp_path):
     with pytest.raises(SystemExit) as e:
-        pipeline.main([str(tmp_path / "no existe.ogg")])
-    assert "No existe" in str(e.value.code)
+        pipeline.main([str(tmp_path / "does not exist.ogg")])
+    assert "File not found" in str(e.value.code)
 
 
-def test_run_asr_arma_los_argumentos_sin_shell(monkeypatch, tmp_path):
+def test_run_asr_builds_the_arguments_without_a_shell(monkeypatch, tmp_path):
     seen = {}
 
     def fake_run(argv, **kwargs):
@@ -105,14 +106,14 @@ def test_run_asr_arma_los_argumentos_sin_shell(monkeypatch, tmp_path):
         return type("P", (), {"returncode": 0})()
 
     monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
-    python = tmp_path / "mi env" / "bin" / "python"
-    wav = tmp_path / "con espacios" / "a.wav"
+    python = tmp_path / "my env" / "bin" / "python"
+    wav = tmp_path / "with spaces" / "a.wav"
     pipeline.run_asr(python, wav, tmp_path / "o.json", "large-v3-turbo", "cpu", 12.5,
                      language="es", prompt_file=tmp_path / "p.txt")
     argv = seen["argv"]
     assert argv[0] == str(python)
     assert argv[1].endswith("_asr.py")
-    assert argv[2] == str(wav)                               # un solo argumento, con espacios
+    assert argv[2] == str(wav)                               # one argument, with spaces
     assert argv[argv.index("--language") + 1] == "es"
     assert argv[argv.index("--duration") + 1] == "12.5"
     assert "shell" not in seen["kwargs"]
@@ -121,7 +122,7 @@ def test_run_asr_arma_los_argumentos_sin_shell(monkeypatch, tmp_path):
     assert "--language" not in seen["argv"] and "--prompt" not in seen["argv"]
 
 
-def test_un_paso_que_falla_corta_con_mensaje(monkeypatch, tmp_path):
+def test_a_failing_step_stops_with_a_message(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline.subprocess, "run",
                         lambda argv, **k: type("P", (), {"returncode": 3})())
     with pytest.raises(SystemExit) as e:
@@ -130,9 +131,9 @@ def test_un_paso_que_falla_corta_con_mensaje(monkeypatch, tmp_path):
     assert pipeline.run_worker("python", "_asr.py", [], "x", check=False) == 3
 
 
-def test_la_version_coincide_con_pyproject():
+def test_version_matches_pyproject():
     pyproject = Path(__file__).parent.parent / "pyproject.toml"
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     assert data["project"]["version"] == transcriber.__version__
-    assert data["project"]["dependencies"] == []            # el orquestador es solo stdlib
+    assert data["project"]["dependencies"] == []            # the orchestrator is stdlib only
     assert set(data["project"]["scripts"]) == {"transcriber", "transcribe-speakers", "transcribe"}

@@ -1,4 +1,4 @@
-"""Utilidades compartidas por los comandos. Solo stdlib."""
+"""Helpers shared by the commands. Standard library only."""
 
 import platform
 import shutil
@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def utf8_console():
-    """En Windows la consola es cp1252 y rompe con tildes y eñes."""
+    """On Windows the console is cp1252 and breaks on accents and ñ."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -35,7 +35,7 @@ def srt_time(sec, sep=","):
 def ffmpeg_hint(system=None):
     system = system or platform.system()
     if system == "Windows":
-        return "winget install Gyan.FFmpeg  (y abrí una terminal nueva)"
+        return "winget install Gyan.FFmpeg  (then open a new terminal)"
     if system == "Darwin":
         return "brew install ffmpeg"
     return "sudo dnf install ffmpeg  /  sudo apt install ffmpeg"
@@ -44,20 +44,20 @@ def ffmpeg_hint(system=None):
 def token_hint(system=None):
     system = system or platform.system()
     if system == "Windows":
-        how = "setx HF_TOKEN hf_...   (y abrí una terminal nueva)"
+        how = "setx HF_TOKEN hf_...   (then open a new terminal)"
     elif system == "Darwin":
         how = "echo 'export HF_TOKEN=hf_...' >> ~/.zshrc"
     else:
         how = "echo 'export HF_TOKEN=hf_...' >> ~/.bashrc"
-    return f"{how}   — o bien: hf auth login"
+    return f"{how}   — or: hf auth login"
 
 
 def require(tool):
-    """Ruta de un ejecutable del PATH, o termina diciendo cómo instalarlo."""
+    """Path of an executable on the PATH, or exit saying how to install it."""
     exe = shutil.which(tool)
     if exe is None:
-        hint = ffmpeg_hint() if tool in ("ffmpeg", "ffprobe") else "revisá la instalación"
-        raise SystemExit(f"Falta {tool} en el PATH. {hint}")
+        hint = ffmpeg_hint() if tool in ("ffmpeg", "ffprobe") else "check the installation"
+        raise SystemExit(f"{tool} is not on the PATH. {hint}")
     return exe
 
 
@@ -71,7 +71,7 @@ def duration_of(path: Path) -> float:
 
 
 def to_wav16k(src: Path, dst: Path):
-    """pyannote y whisper quieren 16 kHz mono; ffmpeg lee cualquier contenedor."""
+    """pyannote and whisper want 16 kHz mono; ffmpeg reads any container."""
     subprocess.run(
         [require("ffmpeg"), "-loglevel", "error", "-y", "-i", str(src),
          "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],

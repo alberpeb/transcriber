@@ -1,26 +1,28 @@
-# Contexto
+# Context
 
-Esto lo lee el paso de revisión para poner los nombres reales, y además se usa
-para sesgar el reconocimiento hacia el vocabulario propio.
-Cuanto más fiel sea, mejores salen los nombres y menos errores de términos.
+The review step reads this to assign the real names, and it is also used to
+bias recognition towards your own vocabulary.
+The more faithful it is, the better the names come out and the fewer term errors.
 
-## Quiénes participan
+Write it in the language of your recordings.
 
-- **Ana** — lidera el equipo. Reparte el trabajo y es la que más habla.
-- **Bruno** — back end. Habla de la base de datos y de los endpoints.
+## Who takes part
+
+- **Ana** — leads the team. Hands out the work and talks the most.
+- **Bruno** — back end. Talks about the database and the endpoints.
 - **Carla** — front end.
-- **Diego** — QA. Reporta lo que encontró probando.
+- **Diego** — QA. Reports what he found while testing.
 
-## Vocabulario
+## Vocabulary
 
-Nombres de productos, repos, siglas y jerga que aparecen seguido y que el
-reconocimiento suele escribir mal:
+Product names, repos, acronyms and jargon that come up often and that
+recognition tends to misspell:
 
 staging, rollback, endpoint, merge, pull request, deploy, sprint, backlog
 
-## Errores conocidos del reconocimiento
+## Known recognition errors
 
-Una línea por error, "lo que escribe" → "lo que es":
+One line per error, "what it writes" → "what it is":
 
 - "pull rec" → pull request
-- "estein" → staging
+- "stay jing" → staging

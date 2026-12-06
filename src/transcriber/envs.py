@@ -1,8 +1,8 @@
-"""`transcriber setup`: crea los dos entornos aislados con uv.
+"""`transcriber setup`: creates the two isolated environments with uv.
 
-Son dos a propósito, en las tres plataformas: ctranslate2 (Whisper) necesita
-CUDA 12 y el torch que trae pyannote viene con otro CUDA. En el mismo entorno
-explotan con CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH.
+There are two on purpose, on all three platforms: ctranslate2 (Whisper) needs
+CUDA 12 and the torch that pyannote brings ships with another CUDA. In the same
+environment they blow up with CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH.
 """
 
 import json
@@ -17,8 +17,9 @@ from .util import ffmpeg_hint, log, token_hint
 PYTHON = "3.12"
 ASR_PACKAGES = ["faster-whisper>=1.1"]
 ASR_CUDA = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12"]
-# pyannote 4 es la primera con el modelo community-1 y la salida DiarizeOutput.
-# Sin el piso, uv puede resolver una 3.x vieja que no importa con el torch actual.
+# pyannote 4 is the first one with the community-1 model and the DiarizeOutput
+# result. Without the floor, uv can resolve an old 3.x that does not import with
+# the current torch.
 DIAR_PACKAGES = ["pyannote.audio>=4", "pydub"]
 
 PROBE_ASR = (
@@ -41,7 +42,7 @@ PROBE_DIAR = (
 
 
 def plan(system, machine, gpu, force_cpu=False, torch_backend=None):
-    """Qué se instala en cada entorno según el hardware. Función pura."""
+    """What goes into each environment for this hardware. Pure function."""
     nvidia = gpu is not None and not force_cpu and system != "Darwin"
     return {
         "asr": ASR_PACKAGES + (ASR_CUDA if nvidia else []),
@@ -57,7 +58,7 @@ def uv(*args):
 
 
 def probe(python, code, env=None, timeout=300):
-    """Corre `code` en un entorno y devuelve el JSON que imprime, o {'error': ...}."""
+    """Run `code` in an environment and return the JSON it prints, or {'error': ...}."""
     try:
         out = subprocess.run(
             [str(python), "-c", code], capture_output=True, text=True,
@@ -68,7 +69,7 @@ def probe(python, code, env=None, timeout=300):
     lines = out.stdout.strip().splitlines()
     if out.returncode != 0 or not lines:
         detail = (out.stderr or out.stdout).strip().splitlines()
-        return {"error": detail[-1] if detail else f"código {out.returncode}"}
+        return {"error": detail[-1] if detail else f"exit code {out.returncode}"}
     try:
         return json.loads(lines[-1])
     except ValueError:
@@ -103,11 +104,11 @@ def installed_version(python, dist):
 
 
 def swap_torch(python, backend):
-    """Reemplaza torch y torchaudio por el build de `backend`, en la misma versión.
+    """Replace torch and torchaudio with the `backend` build, same version.
 
-    Va en un segundo paso, y no con `--torch-backend` en la instalación entera,
-    porque uv también llevaría torchcodec (dependencia de pyannote) al índice de
-    PyTorch, y ahí no hay ruedas de torchcodec con CUDA para Windows.
+    It is a second step, and not `--torch-backend` on the whole install, because
+    uv would also take torchcodec (a pyannote dependency) to the PyTorch index,
+    and there are no CUDA torchcodec wheels for Windows there.
     """
     pins = [f"{d}=={installed_version(python, d)}" for d in ("torch", "torchaudio")]
     try:
@@ -115,8 +116,8 @@ def swap_torch(python, backend):
            "--reinstall-package", "torch", "--reinstall-package", "torchaudio",
            *pins, "--torch-backend", backend)
     except subprocess.CalledProcessError:
-        log(f"Aviso: no pude instalar {' '.join(pins)} con --torch-backend {backend}. "
-            "El entorno de voces queda en CPU. Probá otro valor: "
+        log(f"Warning: could not install {' '.join(pins)} with --torch-backend {backend}. "
+            "The diarization environment stays on CPU. Try another value: "
             "transcriber setup --force --torch-backend cu128")
         return False
     return True
@@ -129,12 +130,12 @@ def copy_context_example():
     target.parent.mkdir(parents=True, exist_ok=True)
     example = resources.files(paths.APP) / "context.example.md"
     target.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
-    log(f"==> {target} (copiado del ejemplo: editalo)")
+    log(f"==> {target} (copied from the example: edit it)")
 
 
 def main(args):
     if shutil.which("uv") is None:
-        raise SystemExit("Falta uv en el PATH. Instalalo desde https://docs.astral.sh/uv/")
+        raise SystemExit("uv is not on the PATH. Install it from https://docs.astral.sh/uv/")
 
     system, machine = platform.system(), platform.machine()
     gpu = hardware.nvidia_gpu()
@@ -143,52 +144,53 @@ def main(args):
     if gpu:
         log(f"GPU: {gpu['name']}, {gpu['vram_mb']} MB, driver {gpu['driver']}")
     elif system == "Darwin":
-        log("macOS: Whisper va por CPU (ctranslate2 no usa la GPU de Apple); "
-            f"las voces por {todo['diar_device']}.")
+        log("macOS: Whisper runs on CPU (ctranslate2 does not use the Apple GPU); "
+            f"diarization on {todo['diar_device']}.")
     else:
-        log("Sin GPU NVIDIA: todo va por CPU, unas 20 veces más lento.")
+        log("No NVIDIA GPU: everything runs on CPU, about 20 times slower.")
 
-    labels = {"asr": "Whisper (ASR)", "diar": "pyannote (separación de voces)"}
+    labels = {"asr": "Whisper (ASR)", "diar": "pyannote (speaker diarization)"}
     for kind in ("asr", "diar"):
         python, origin = paths.find_env(kind)
         if origin == "variable":
-            log(f"==> {labels[kind]}: se usa {python} ({paths.PYTHON_VAR[kind]}); no lo toco.")
+            log(f"==> {labels[kind]}: using {python} ({paths.PYTHON_VAR[kind]}); "
+                "leaving it alone.")
             continue
         if origin == "uv tool" and not args.force:
-            log(f"==> {labels[kind]}: sigo usando el entorno de `uv tool` de la v0.1\n"
-                f"    {python}\n    Para crear el nuevo: transcriber setup --force")
+            log(f"==> {labels[kind]}: still using the v0.1 `uv tool` environment\n"
+                f"    {python}\n    To create the new one: transcriber setup --force")
             continue
         if origin == "setup" and not args.force:
-            log(f"==> {labels[kind]}: ya existe ({python}). Con --force se rehace.")
+            log(f"==> {labels[kind]}: already exists ({python}). --force rebuilds it.")
             continue
 
         target = paths.data_dir() / "envs" / kind
-        log(f"==> {labels[kind]}: creando {target}")
+        log(f"==> {labels[kind]}: creating {target}")
         python = create_env(target, todo[kind])
         if kind == "diar" and todo["torch_backend"]:
-            log(f"==> torch con GPU (--torch-backend {todo['torch_backend']})")
+            log(f"==> torch with GPU (--torch-backend {todo['torch_backend']})")
             swap_torch(python, todo["torch_backend"])
 
         info = probe_asr(python) if kind == "asr" else probe_diar(python)
         if "error" in info:
-            raise SystemExit(f"El entorno quedó mal: {info['error']}")
+            raise SystemExit(f"The environment is broken: {info['error']}")
         log("    " + ", ".join(f"{k} {v}" for k, v in info.items()))
 
     copy_context_example()
 
     pending = []
     if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
-        pending.append(f"Instalar ffmpeg: {ffmpeg_hint(system)}")
+        pending.append(f"Install ffmpeg: {ffmpeg_hint(system)}")
     if paths.hf_token()[0] is None:
         pending.append(
-            "Aceptar las condiciones del modelo en "
+            "Accept the model conditions at "
             "https://huggingface.co/pyannote/speaker-diarization-community-1,\n"
-            "    crear un token de lectura en https://huggingface.co/settings/tokens y cargarlo:\n"
+            "    create a read token at https://huggingface.co/settings/tokens and set it:\n"
             f"    {token_hint(system)}"
         )
     if pending:
-        log("\nFalta:")
+        log("\nStill to do:")
         for i, item in enumerate(pending, 1):
             log(f"  {i}. {item}")
-    log("\nListo. Revisá todo con: transcriber doctor")
+    log("\nDone. Check everything with: transcriber doctor")
     return 0

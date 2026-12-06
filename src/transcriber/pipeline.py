@@ -1,17 +1,17 @@
-"""Transcribe audio/vídeo, identifica quién habla y deja una versión revisada.
+"""Transcribe audio/video, tell who is speaking and leave a reviewed version.
 
-Cuatro pasos; los pesados corren cada uno en su propio proceso y entorno:
+Four steps; the heavy ones each run in their own process and environment:
 
-  1. Audio          ffmpeg lo pasa a WAV 16 kHz mono.
-  2. ASR            Whisper (faster-whisper), con recuperación de tramos perdidos.
-  3. Diarización    pyannote, que dice cuándo cambia la voz.
-  4. Revisión       un modelo de lenguaje pone los nombres reales leyendo el
-                    contenido, porque la diarización sola se equivoca cuando la
-                    grabación es pobre.
+  1. Audio          ffmpeg converts it to 16 kHz mono WAV.
+  2. ASR            Whisper (faster-whisper), with recovery of lost stretches.
+  3. Diarization    pyannote, which says when the voice changes.
+  4. Review         a language model assigns the real names by reading the
+                    content, because diarization alone gets it wrong when the
+                    recording is poor.
 
-ASR y diarización corren separados a propósito: ctranslate2 usa CUDA 12 y el
-torch de pyannote trae otro CUDA, y en el mismo proceso se pisan las librerías
-de cuDNN. Este orquestador usa solo la stdlib.
+ASR and diarization run separately on purpose: ctranslate2 uses CUDA 12 and
+pyannote's torch ships another CUDA, and in the same process their cuDNN
+libraries clash. This orchestrator uses only the standard library.
 """
 
 import argparse
@@ -27,11 +27,11 @@ from .util import duration_of, hhmmss, log, srt_time, to_wav16k, token_hint, utf
 
 
 def vocabulary(context: str) -> str:
-    """Términos del contexto, para sesgar el reconocimiento hacia ellos."""
+    """Terms from the context, to bias recognition towards them."""
     words = []
     for line in context.splitlines():
         line = line.strip()
-        if line.startswith("- **"):                      # nombres de personas
+        if line.startswith("- **"):                      # people's names
             words.append(line.split("**")[1])
         elif line and not line.startswith(("#", "-", ">")) and "," in line:
             words += [w.strip() for w in line.split(",") if 2 < len(w.strip()) < 40]
@@ -40,14 +40,14 @@ def vocabulary(context: str) -> str:
 
 
 def run_worker(python, script, args, step, env=None, check=True):
-    """Corre un paso en su entorno. Siempre con lista de argumentos, nunca shell."""
+    """Run a step in its environment. Always an argument list, never a shell."""
     code = subprocess.run(
         [str(python), str(paths.worker(script)), *[str(a) for a in args]], env=env,
     ).returncode
     if code and check:
         raise SystemExit(
-            f"Falló {step} (código {code}). "
-            "Corré `transcriber doctor` para revisar la instalación."
+            f"{step} failed (exit code {code}). "
+            "Run `transcriber doctor` to check the installation."
         )
     return code
 
@@ -60,19 +60,19 @@ def run_asr(python, wav, out, model, device, seconds, language=None, prompt_file
         args += ["--language", language]
     if prompt_file:
         args += ["--prompt", prompt_file]
-    return run_worker(python, "_asr.py", args, "la transcripción",
+    return run_worker(python, "_asr.py", args, "Transcription",
                       env=paths.asr_child_env(python), check=check)
 
 
 def run_diar(python, wav, device, min_spk, max_spk, out):
     return run_worker(
         python, "_diar.py", [wav, device, min_spk or "-", max_spk or "-", out],
-        "la separación de voces",
+        "Speaker diarization",
     )
 
 
 def speaker_at(turns, start, end):
-    """Speaker que más solapa con [start, end]; si no solapa nadie, el más cercano."""
+    """Speaker that overlaps [start, end] the most; if none does, the nearest one."""
     best, best_overlap = None, 0.0
     for t in turns:
         overlap = min(end, t["end"]) - max(start, t["start"])
@@ -91,7 +91,7 @@ def speaker_at(turns, start, end):
 
 
 def group(words, turns):
-    """Agrupa palabras consecutivas del mismo speaker en bloques."""
+    """Group consecutive words from the same speaker into blocks."""
     blocks = []
     for w in words:
         spk = speaker_at(turns, w["start"], w["end"])
@@ -141,33 +141,35 @@ def main(argv=None):
     context_default = paths.context_path()
     p = argparse.ArgumentParser(
         prog="transcribe-speakers",
-        description="Transcribe vídeo/audio, identifica quién habla y revisa el resultado.",
+        description="Transcribe video/audio, tell who is speaking and review the result.",
     )
     p.add_argument("input", type=Path)
     p.add_argument("-o", "--output-dir", type=Path)
-    p.add_argument("-l", "--language", help="es, en... (por defecto: autodetecta)")
+    p.add_argument("-l", "--language", help="es, en... (default: auto-detect)")
     p.add_argument("-m", "--model", default="large-v3-turbo")
     p.add_argument("--min-speakers", type=int)
     p.add_argument("--max-speakers", type=int)
     p.add_argument("--context", type=Path, default=context_default,
-                   help=f"Quiénes hablan y vocabulario (por defecto: {context_default})")
+                   help=f"Who speaks and the vocabulary (default: {context_default})")
     p.add_argument("--no-refine", action="store_true",
-                   help="No pasar la revisión final por el modelo de lenguaje")
-    p.add_argument("--cpu", action="store_true", help="Forzar CPU (~20x más lento)")
+                   help="Skip the final review by the language model")
+    p.add_argument("--cpu", action="store_true", help="Force CPU (~20x slower)")
     args = p.parse_args(argv)
 
     if not args.input.exists():
-        raise SystemExit(f"No existe: {args.input}")
+        raise SystemExit(f"File not found: {args.input}")
 
     asr_python, _ = paths.find_env("asr")
     diar_python, _ = paths.find_env("diar")
     if asr_python is None or diar_python is None:
-        raise SystemExit("Faltan los entornos de Whisper y pyannote. Corré: transcriber setup")
+        raise SystemExit(
+            "The Whisper and pyannote environments are missing. Run: transcriber setup"
+        )
     if paths.hf_token()[0] is None:
         raise SystemExit(
-            "Falta el token de HuggingFace para el modelo de voces.\n"
+            "The HuggingFace token for the diarization model is missing.\n"
             f"  {token_hint()}\n"
-            "Y aceptá las condiciones en "
+            "And accept the conditions at "
             "https://huggingface.co/pyannote/speaker-diarization-community-1"
         )
 
@@ -179,7 +181,7 @@ def main(argv=None):
     )
     diar_device = hardware.diar_device(args.cpu, system, platform.machine(), gpu is not None)
     if diar_device == "cpu":
-        log("Aviso: sin GPU la diarización va ~20x más lenta.")
+        log("Warning: without a GPU diarization is ~20x slower.")
 
     outdir = args.output_dir or args.input.parent
     outdir.mkdir(parents=True, exist_ok=True)
@@ -193,53 +195,54 @@ def main(argv=None):
         prompt_file = tmp / "prompt.txt"
         prompt_file.write_text(vocabulary(context), encoding="utf-8")
 
-        log(f"[1/4] Extrayendo audio de {args.input.name} ({hhmmss(seconds)})...")
+        log(f"[1/4] Extracting audio from {args.input.name} ({hhmmss(seconds)})...")
         to_wav16k(args.input, wav)
 
-        log(f"[2/4] Transcribiendo ({args.model}, {asr_device})...")
+        log(f"[2/4] Transcribing ({args.model}, {asr_device})...")
         run_asr(asr_python, wav, asr_out, args.model, asr_device, seconds,
                 language=args.language, prompt_file=prompt_file)
 
-        log(f"[3/4] Separando voces ({diar_device})...")
+        log(f"[3/4] Separating speakers ({diar_device})...")
         run_diar(diar_python, wav, diar_device, args.min_speakers, args.max_speakers, diar_out)
 
         asr = json.loads(asr_out.read_text(encoding="utf-8"))
         turns = json.loads(diar_out.read_text(encoding="utf-8"))
 
     if asr["gaps_checked"]:
-        log(f"      {asr['gaps_checked']} tramo(s) sin texto reintentados, "
-            f"{asr['words_recovered']} palabras recuperadas")
+        log(f"      {asr['gaps_checked']} stretch(es) without text retried, "
+            f"{asr['words_recovered']} words recovered")
 
     blocks = group(asr["words"], turns)
     base, payload = write_outputs(blocks, args.input, outdir, asr["language"])
 
     raw = Path(f"{base}.speakers.txt")
-    revisado = Path(f"{base}.revisado.txt")
+    # The file name stays in Spanish: it is what v0.1 wrote and people's scripts
+    # and habits depend on it.
+    reviewed = Path(f"{base}.revisado.txt")
     done = False
     if args.no_refine:
-        log("[4/4] Revisión salteada (--no-refine)")
+        log("[4/4] Review skipped (--no-refine)")
     else:
-        log("[4/4] Revisando y poniendo nombres...")
-        meta = (f"Archivo: {args.input.name}. Duración: {hhmmss(payload['duration'])}. "
-                f"Idioma detectado: {payload['language']}. "
-                f"La separación automática encontró {len(payload['speakers'])} voces.")
-        had_old = revisado.exists()
+        log("[4/4] Reviewing and assigning names...")
+        meta = (f"File: {args.input.name}. Duration: {hhmmss(payload['duration'])}. "
+                f"Detected language: {payload['language']}. "
+                f"Automatic diarization found {len(payload['speakers'])} voices.")
+        had_old = reviewed.exists()
         done = subprocess.run(
             [sys.executable, str(paths.worker("_refine.py")), str(raw), str(args.context),
-             meta, str(revisado)]
+             meta, str(reviewed)]
         ).returncode == 0
         if not done:
-            log("      Sin revisión: queda la versión cruda. Para habilitarla, abrí una")
-            log("      terminal, ejecutá 'claude' una vez para renovar la sesión, y")
-            log("      volvé a correr esto.")
+            log("      No review: the raw version stays. To enable it, open a terminal,")
+            log("      run 'claude' once to renew the session, and run this again.")
             if had_old:
-                log(f"      Ojo: {revisado.name} es de una corrida anterior, no de esta.")
+                log(f"      Note: {reviewed.name} is from an earlier run, not this one.")
 
     log(f"\n{payload['language']}  ·  {hhmmss(payload['duration'])}  ·  "
-        f"{len(asr['words'])} palabras  ·  {len(payload['speakers'])} voces")
-    log(f"\n{revisado if done else raw}")
+        f"{len(asr['words'])} words  ·  {len(payload['speakers'])} speakers")
+    log(f"\n{reviewed if done else raw}")
     if done:
-        log(f"{raw}  (crudo, con las etiquetas automáticas)")
+        log(f"{raw}  (raw, with the automatic labels)")
     log(f"{base}.speakers.srt\n{base}.json")
 
 

@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Instalar dependencias de desarrollo
+      - name: Install dev dependencies
         run: uv sync --locked
 
       - name: Lint
@@ -32,14 +32,14 @@ jobs:
       - name: Tests
         run: uv run pytest -q
 
-      # Solo la ayuda: en CI no se instalan Whisper ni pyannote ni se bajan modelos.
-      - name: Los comandos arrancan
+      # Help only: CI does not install Whisper or pyannote or download models.
+      - name: Commands start
         run: |
           uv run transcribe-speakers --help
           uv run transcribe --help
           uv run transcriber --version
 
-      - name: Se instala como herramienta
+      - name: Installs as a tool
         run: |
           uv tool install .
           transcribe-speakers --help

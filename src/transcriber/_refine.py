@@ -1,9 +1,9 @@
-"""Revisión final: reasigna los speakers por contenido y limpia el texto.
+"""Final review: reassigns the speakers by content and cleans up the text.
 
-La separación automática de voces se equivoca cuando la grabación es pobre (todas
-las voces salen por el mismo parlante y pierden el timbre). Un modelo de lenguaje
-sí puede resolverlo leyendo el contenido: quién es nombrado, quién reporta qué.
-Este paso llama al CLI de Claude; si no está disponible, el pipeline sigue sin él.
+Automatic diarization gets it wrong when the recording is poor (all the voices
+come out of the same loudspeaker and lose their timbre). A language model can
+solve it by reading the content: who gets named, who reports on what. This step
+calls the Claude CLI; if it is not available, the pipeline goes on without it.
 """
 
 import shutil
@@ -13,62 +13,63 @@ from pathlib import Path
 
 TIMEOUT = 900
 
-INSTRUCCIONES = """\
-Sos un editor de transcripciones. Recibís una transcripción con las voces separadas
-automáticamente (SPEAKER_00, SPEAKER_01...). Esa separación SE EQUIVOCA: mezcla dos
-personas bajo una etiqueta, parte a una misma persona en varias, y corta turnos en
-medio de una frase.
+INSTRUCTIONS = """\
+You are a transcript editor. You receive a transcript whose voices were separated
+automatically (SPEAKER_00, SPEAKER_01...). That separation GETS IT WRONG: it mixes two
+people under one label, splits one person into several, and cuts turns in the middle
+of a sentence.
 
-Tu trabajo es reescribirla asignando los nombres reales, usando el contenido como
-evidencia: a quién nombran, quién reporta qué tema, quién pregunta y quién responde.
-Las etiquetas SPEAKER_XX son solo una pista; si el contenido las contradice, ganan
-los nombres.
+Your job is to rewrite it assigning the real names, using the content as evidence:
+who is named, who reports on which topic, who asks and who answers. The SPEAKER_XX
+labels are only a hint; if the content contradicts them, the names win.
 
-Reglas, en orden de importancia:
+Rules, in order of importance:
 
-1. NO resumas, no omitas ni acortes turnos. Va el diálogo completo, de principio a fin.
-2. Si un bloque contiene a dos personas, partilo en los turnos que correspondan.
-3. Si no podés determinar quién habla, poné el nombre más probable seguido de " (?)".
-   Si no tenés ni idea, poné "(?)". Nunca inventes una certeza que no tenés.
-4. Corregí los errores obvios del reconocimiento usando el vocabulario del contexto.
-   No cambies nada más: no reformules ideas ni agregues cosas que no se dijeron.
-5. Sacá muletillas y repeticiones de tartamudeo ("um", "uh", "the the") para que se lea
-   bien. El contenido tiene que quedar intacto.
-6. Mantené las marcas de tiempo que ya vienen, al inicio del turno. Para un turno que
-   sale de partir un bloque, usá "[~mm:ss]" estimando, o no pongas marca.
+1. Do NOT summarize, omit or shorten turns. The whole dialogue goes in, start to finish.
+2. If a block contains two people, split it into the turns that correspond.
+3. If you cannot tell who is speaking, put the most likely name followed by " (?)".
+   If you have no idea, put "(?)". Never invent a certainty you do not have.
+4. Fix obvious recognition errors using the vocabulary from the context. Change
+   nothing else: do not rephrase ideas or add things that were not said.
+5. Remove filler words and stutter repetitions ("um", "uh", "the the") so it reads
+   well. The content must stay intact.
+6. Keep the timestamps that are already there, at the start of the turn. For a turn
+   that comes from splitting a block, use "[~mm:ss]" as an estimate, or no timestamp.
+7. Keep the language of the transcript: never translate what was said. Write the
+   title and the "Participants" and "Note" lines in that same language too.
 
-Formato exacto de salida, sin nada antes ni después:
+Exact output format, with nothing before or after:
 
-TÍTULO (fecha y duración si se deducen del contexto)
+TITLE (date and duration if they can be inferred from the context)
 
-Participantes: lista de los nombres que aparecen.
-Nota: una línea diciendo que los speakers fueron asignados por contenido y que (?)
-marca lo dudoso.
+Participants: list of the names that appear.
+Note: one line saying that the speakers were assigned by content and that (?) marks
+what is doubtful.
 
 ────────────────────────────────────────────────────────────
 
-[mm:ss] Nombre: texto del turno.
+[mm:ss] Name: text of the turn.
 
-[mm:ss] Otro: texto del turno.
+[mm:ss] Other: text of the turn.
 
-Devolvé solo eso, sin bloques de código ni comentarios tuyos.
+Return only that, with no code blocks and no comments of your own.
 """
 
 
 def build_prompt(raw_text: str, context: str, meta: str) -> str:
     return (
-        f"{INSTRUCCIONES}\n\n## Contexto\n\n{context}\n\n## Datos\n\n{meta}"
-        f"\n\n## Transcripción a revisar\n\n{raw_text}"
+        f"{INSTRUCTIONS}\n\n## Context\n\n{context}\n\n## Data\n\n{meta}"
+        f"\n\n## Transcript to review\n\n{raw_text}"
     )
 
 
 def refine(raw_text: str, context: str, meta: str) -> str | None:
-    # En Windows `claude` puede ser claude.cmd: hay que resolver la ruta completa,
-    # y cmd.exe corta la línea de comandos en 8191 caracteres. Por eso todo
-    # (instrucciones, contexto y transcripción) viaja por stdin.
+    # On Windows `claude` can be claude.cmd: the full path has to be resolved, and
+    # cmd.exe cuts the command line at 8191 characters. That is why everything
+    # (instructions, context and transcript) travels through stdin.
     exe = shutil.which("claude")
     if exe is None:
-        print("refine: no encuentro 'claude' en el PATH", file=sys.stderr)
+        print("refine: 'claude' is not on the PATH", file=sys.stderr)
         return None
     try:
         proc = subprocess.run(
@@ -81,26 +82,26 @@ def refine(raw_text: str, context: str, meta: str) -> str | None:
             timeout=TIMEOUT,
         )
     except OSError as e:
-        print(f"refine: no pude ejecutar claude ({e})", file=sys.stderr)
+        print(f"refine: could not run claude ({e})", file=sys.stderr)
         return None
     except subprocess.TimeoutExpired:
-        print("refine: el modelo tardó demasiado, se deja la versión cruda", file=sys.stderr)
+        print("refine: the model took too long, keeping the raw version", file=sys.stderr)
         return None
 
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip().splitlines()
-        print(f"refine: {detail[-1] if detail else 'falló'}", file=sys.stderr)
+        print(f"refine: {detail[-1] if detail else 'failed'}", file=sys.stderr)
         return None
 
     text = proc.stdout.strip()
 
-    # Control de que no haya resumido ni recortado: sacar muletillas quita
-    # algo de texto, pero perder más de un tercio significa contenido faltante.
+    # Guard against summarizing or trimming: removing filler words takes away
+    # some text, but losing more than a third means content is missing.
     raw_words, new_words = len(raw_text.split()), len(text.split())
     if new_words < 0.65 * raw_words:
         print(
-            f"refine: la revisión perdió contenido ({new_words} de {raw_words} palabras), "
-            "se deja la versión cruda",
+            f"refine: the review lost content ({new_words} of {raw_words} words), "
+            "keeping the raw version",
             file=sys.stderr,
         )
         return None
@@ -114,7 +115,7 @@ def main(argv):
             stream.reconfigure(encoding="utf-8", errors="replace")
     raw_path, ctx_path, meta, out_path = argv[:4]
     ctx = Path(ctx_path)
-    context = ctx.read_text(encoding="utf-8") if ctx.is_file() else "(sin contexto)"
+    context = ctx.read_text(encoding="utf-8") if ctx.is_file() else "(no context)"
     result = refine(Path(raw_path).read_text(encoding="utf-8"), context, meta)
     if result is None:
         return 2

@@ -1,5 +1,5 @@
-"""`transcriber doctor`: revisa la instalación y dice, en una línea por cosa,
-qué falta y cómo arreglarlo."""
+"""`transcriber doctor`: checks the installation and says, one line per item,
+what is missing and how to fix it."""
 
 import platform
 import shutil
@@ -11,18 +11,18 @@ from . import envs, hardware, paths
 from ._diar import MODEL
 from .util import ffmpeg_hint, token_hint
 
-OK, WARN, MISSING = "ok", "aviso", "falta"
+OK, WARN, MISSING = "ok", "warn", "missing"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """No sigue redirecciones, para no mandarle el token a otro host."""
+    """Does not follow redirects, so the token is never sent to another host."""
 
     def redirect_request(self, *args, **kwargs):
         return None
 
 
 def gated_status(token, timeout=15):
-    """Código HTTP al pedir un archivo del modelo gated; None si no hay red."""
+    """HTTP code when requesting a file of the gated model; None if offline."""
     request = urllib.request.Request(
         f"https://huggingface.co/{MODEL}/resolve/main/config.yaml",
         method="HEAD",
@@ -38,17 +38,18 @@ def gated_status(token, timeout=15):
 
 
 def gated_check(status):
-    """Traduce el código HTTP a (estado, detalle). Función pura."""
+    """Translate the HTTP code into (state, detail). Pure function."""
     url = f"https://huggingface.co/{MODEL}"
     if status is None:
-        return WARN, "no pude consultar huggingface.co (¿sin conexión?)"
+        return WARN, "could not reach huggingface.co (offline?)"
     if 200 <= status < 400:
-        return OK, "acceso concedido"
+        return OK, "access granted"
     if status == 401:
-        return MISSING, "el token no es válido: creá otro en https://huggingface.co/settings/tokens"
+        return MISSING, ("the token is not valid: create another one at "
+                         "https://huggingface.co/settings/tokens")
     if status == 403:
-        return MISSING, f"entrá con tu cuenta y aceptá las condiciones en {url}"
-    return WARN, f"respuesta inesperada de huggingface.co (HTTP {status})"
+        return MISSING, f"sign in and accept the conditions at {url}"
+    return WARN, f"unexpected response from huggingface.co (HTTP {status})"
 
 
 def uv_version():
@@ -61,7 +62,7 @@ def uv_version():
 
 
 def checks():
-    """Lista de (estado, nombre, detalle)."""
+    """List of (state, name, detail)."""
     system, machine = platform.system(), platform.machine()
     rows = []
 
@@ -71,45 +72,45 @@ def checks():
 
     uv = uv_version()
     rows.append((OK, "uv", uv) if uv else
-                (WARN, "uv", "no está en el PATH (hace falta para `transcriber setup`): "
+                (WARN, "uv", "not on the PATH (needed for `transcriber setup`): "
                              "https://docs.astral.sh/uv/"))
 
     gpu = hardware.nvidia_gpu()
     if gpu:
         rows.append((OK, "GPU", f"{gpu['name']}, {gpu['vram_mb']} MB, driver {gpu['driver']}"))
     elif system == "Darwin":
-        chip = "Apple Silicon (MPS para las voces)" if machine == "arm64" else "Intel (todo CPU)"
+        chip = "Apple Silicon (MPS for diarization)" if machine == "arm64" else "Intel (all CPU)"
         rows.append((OK, "GPU", chip))
     else:
-        rows.append((WARN, "GPU", "sin NVIDIA: todo va por CPU, unas 20 veces más lento"))
+        rows.append((WARN, "GPU", "no NVIDIA: everything runs on CPU, about 20 times slower"))
 
     asr_python, asr_origin = paths.find_env("asr")
     asr_info = {}
     if asr_python is None:
-        rows.append((MISSING, "entorno Whisper", "corré: transcriber setup"))
+        rows.append((MISSING, "Whisper env", "run: transcriber setup"))
     else:
         asr_info = envs.probe_asr(asr_python)
         if "error" in asr_info:
-            rows.append((MISSING, "entorno Whisper",
-                         f"{asr_python} no anda ({asr_info['error']}): "
+            rows.append((MISSING, "Whisper env",
+                         f"{asr_python} does not work ({asr_info['error']}): "
                          "transcriber setup --force"))
         else:
-            rows.append((OK, "entorno Whisper",
+            rows.append((OK, "Whisper env",
                          f"faster-whisper {asr_info['faster_whisper']}, ctranslate2 "
                          f"{asr_info['ctranslate2']} — {asr_python} ({asr_origin})"))
 
     diar_python, diar_origin = paths.find_env("diar")
     diar_info = {}
     if diar_python is None:
-        rows.append((MISSING, "entorno voces", "corré: transcriber setup"))
+        rows.append((MISSING, "diarization env", "run: transcriber setup"))
     else:
         diar_info = envs.probe_diar(diar_python)
         if "error" in diar_info:
-            rows.append((MISSING, "entorno voces",
-                         f"{diar_python} no anda ({diar_info['error']}): "
+            rows.append((MISSING, "diarization env",
+                         f"{diar_python} does not work ({diar_info['error']}): "
                          "transcriber setup --force"))
         else:
-            rows.append((OK, "entorno voces",
+            rows.append((OK, "diarization env",
                          f"pyannote {diar_info['pyannote']}, torch {diar_info['torch']} "
                          f"— {diar_python} ({diar_origin})"))
 
@@ -123,30 +124,31 @@ def checks():
             diar_dev = "cpu"
         if diar_dev == "mps" and not diar_info.get("mps", True):
             diar_dev = "cpu"
-        detail = f"Whisper: {asr_dev} · voces: {diar_dev}"
+        detail = f"Whisper: {asr_dev} · diarization: {diar_dev}"
         wasted = gpu is not None and "cpu" in (asr_dev, diar_dev)
         if wasted:
-            detail += " — hay GPU pero un entorno no la usa: transcriber setup --force"
-        rows.append((WARN if wasted else OK, "dispositivo", detail))
+            detail += (" — there is a GPU but one environment does not use it: "
+                       "transcriber setup --force")
+        rows.append((WARN if wasted else OK, "device", detail))
 
     token, origin = paths.hf_token()
     if token is None:
-        rows.append((MISSING, "token HuggingFace", token_hint(system)))
-        rows.append((WARN, "modelo de voces", "sin token no puedo verificar el acceso"))
+        rows.append((MISSING, "HuggingFace token", token_hint(system)))
+        rows.append((WARN, "diarization model", "cannot check access without a token"))
     else:
-        rows.append((OK, "token HuggingFace", origin))
+        rows.append((OK, "HuggingFace token", origin))
         state, detail = gated_check(gated_status(token))
-        rows.append((state, "modelo de voces", detail))
+        rows.append((state, "diarization model", detail))
 
     claude = shutil.which("claude")
     rows.append((OK, "claude", claude) if claude else
-                (WARN, "claude", "no está en el PATH: el paso 4 (nombres) se saltea y queda "
-                                 "la versión cruda"))
+                (WARN, "claude", "not on the PATH: step 4 (names) is skipped and the raw "
+                                 "version stays"))
 
     context = paths.context_path()
-    rows.append((OK, "contexto", str(context)) if context.exists() else
-                (WARN, "contexto", f"no existe {context} (opcional; `transcriber setup` "
-                                   "copia un ejemplo)"))
+    rows.append((OK, "context", str(context)) if context.exists() else
+                (WARN, "context", f"{context} does not exist (optional; `transcriber setup` "
+                                  "copies an example)"))
     return rows
 
 
@@ -154,9 +156,9 @@ def main(args):
     rows = checks()
     width = max(len(name) for _, name, _ in rows)
     for state, name, detail in rows:
-        print(f"[{state:^5}] {name:<{width}}  {detail}")
+        print(f"[{state:^7}] {name:<{width}}  {detail}")
     missing = sum(1 for state, _, _ in rows if state == MISSING)
     print()
-    print("Todo en orden." if not missing
-          else f"Falta resolver {missing} cosa(s) marcada(s) [falta].")
+    print("All good." if not missing
+          else f"{missing} item(s) marked [missing] still need fixing.")
     return 1 if missing else 0

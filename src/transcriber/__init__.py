@@ -1,3 +1,3 @@
-"""Transcribe grabaciones e identifica quién habla."""
+"""Transcribe recordings and tell who is speaking."""
 
 __version__ = "0.2.0"

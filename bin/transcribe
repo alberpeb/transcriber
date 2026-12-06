@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# transcribe — pasa audio o vídeo a texto con Whisper, sin separar voces.
-# Corre directo desde el clon, sin instalar el paquete (ver bin/transcribe-speakers).
+# transcribe — turns audio or video into text with Whisper, without diarization.
+# Runs straight from the clone, without installing the package (see bin/transcribe-speakers).
 set -euo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 REPO="$(dirname "$(dirname "$SELF")")"

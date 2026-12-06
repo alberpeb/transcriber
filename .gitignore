@@ -9,7 +9,7 @@ wheels/
 # Virtual environments
 .venv
 
-# Grabaciones y salidas: nunca al repo
+# Recordings and outputs: never into the repo
 *.ogg
 *.opus
 *.m4a
@@ -22,9 +22,9 @@ wheels/
 *.revisado.txt
 *.json
 
-# Contexto real (tiene nombres de gente)
+# Real context (it has people's names)
 context.md
 
-# Herramientas de desarrollo
+# Development tools
 .pytest_cache/
 .ruff_cache/

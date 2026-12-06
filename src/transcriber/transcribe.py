@@ -1,8 +1,8 @@
-"""transcribe — pasa audio o vídeo a texto con Whisper, sin separar voces.
+"""transcribe — turns audio or video into text with Whisper, without diarization.
 
-Usa el mismo entorno y el mismo paso ASR que `transcribe-speakers`, así que
-hereda sus cuidados: VAD apagado, idioma votado sobre varias ventanas y
-reintento de los tramos que quedaron sin texto.
+It uses the same environment and the same ASR step as `transcribe-speakers`,
+so it inherits its safeguards: VAD off, language voted over several windows and
+retry of the stretches that came out without text.
 """
 
 import argparse
@@ -18,15 +18,15 @@ from .util import duration_of, log, srt_time, to_wav16k, utf8_console
 FORMATS = ("txt", "srt", "vtt", "tsv", "json")
 
 EPILOG = """\
-Ejemplos
-  transcribe clase.mp4                       # texto junto al vídeo
-  transcribe -l es -f srt entrevista.mkv     # subtítulos en español
+Examples
+  transcribe lecture.mp4                     # text next to the video
+  transcribe -l es -f srt interview.mkv      # Spanish subtitles
   transcribe -m medium --cpu podcast.mp3
 """
 
 
 def render(fmt, result):
-    """Texto del archivo de salida en el formato pedido. Función pura."""
+    """Text of the output file in the requested format. Pure function."""
     segments = [
         {"start": s["start"], "end": s["end"], "text": s["text"].strip()}
         for s in result["segments"]
@@ -61,7 +61,7 @@ def render(fmt, result):
             "language": result["language"],
         }
         return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-    raise ValueError(f"formato desconocido: {fmt}")
+    raise ValueError(f"unknown format: {fmt}")
 
 
 def write_outputs(result, src: Path, outdir: Path, fmt):
@@ -74,18 +74,18 @@ def write_outputs(result, src: Path, outdir: Path, fmt):
 
 
 def transcribe_one(src: Path, python, args, device):
-    """Devuelve el resultado del paso ASR, o None si falló."""
+    """Return the result of the ASR step, or None if it failed."""
     seconds = duration_of(src)
     with tempfile.TemporaryDirectory() as tmp:
         wav, out = Path(tmp) / "a.wav", Path(tmp) / "asr.json"
         to_wav16k(src, wav)
-        for dev in dict.fromkeys((device, "cpu")):       # GPU y, si falla, CPU
+        for dev in dict.fromkeys((device, "cpu")):       # GPU and, if it fails, CPU
             code = run_asr(python, wav, out, args.model, dev, seconds,
                            language=args.language, threads=8, check=False)
             if code == 0:
                 return json.loads(out.read_text(encoding="utf-8"))
             if dev == "cuda":
-                log("transcribe: falló en GPU, reintentando en CPU...")
+                log("transcribe: failed on GPU, retrying on CPU...")
     return None
 
 
@@ -93,27 +93,27 @@ def main(argv=None):
     utf8_console()
     p = argparse.ArgumentParser(
         prog="transcribe",
-        description="Pasa audio o vídeo a texto con Whisper (sin separar voces).",
+        description="Turn audio or video into text with Whisper (no diarization).",
         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("files", nargs="+", type=Path, metavar="archivo")
+    p.add_argument("files", nargs="+", type=Path, metavar="file")
     p.add_argument("-m", "--model", default="large-v3-turbo",
                    help="tiny | base | small | medium | large-v3 | large-v3-turbo "
-                        "(por defecto: large-v3-turbo)")
+                        "(default: large-v3-turbo)")
     p.add_argument("-l", "--lang", "--language", dest="language",
-                   help="es, en, fr... (por defecto: se detecta solo)")
+                   help="es, en, fr... (default: auto-detect)")
     p.add_argument("-f", "--format", default="txt", choices=(*FORMATS, "all"),
-                   help="formato de salida (por defecto: txt)")
+                   help="output format (default: txt)")
     p.add_argument("-o", "--output-dir", type=Path,
-                   help="dónde dejar el resultado (por defecto: junto al archivo)")
+                   help="where to write the result (default: next to the file)")
     dev = p.add_mutually_exclusive_group()
-    dev.add_argument("--cpu", action="store_true", help="forzar CPU")
-    dev.add_argument("--gpu", "--cuda", dest="gpu", action="store_true", help="forzar GPU")
+    dev.add_argument("--cpu", action="store_true", help="force CPU")
+    dev.add_argument("--gpu", "--cuda", dest="gpu", action="store_true", help="force GPU")
     args = p.parse_args(argv)
 
     python, _ = paths.find_env("asr")
     if python is None:
-        raise SystemExit("Falta el entorno de Whisper. Corré: transcriber setup")
+        raise SystemExit("The Whisper environment is missing. Run: transcriber setup")
 
     system = platform.system()
     if args.gpu:
@@ -127,10 +127,10 @@ def main(argv=None):
     status = 0
     for src in args.files:
         if not src.is_file():
-            log(f"transcribe: no existe '{src}'")
+            log(f"transcribe: '{src}' does not exist")
             status = 1
             continue
-        log(f"==> {src}  (modelo {args.model}, {device})")
+        log(f"==> {src}  (model {args.model}, {device})")
         result = transcribe_one(src, python, args, device)
         if result is None:
             status = 1

@@ -1,10 +1,10 @@
-"""Detección de hardware y elección de dispositivo. Solo stdlib."""
+"""Hardware detection and device selection. Standard library only."""
 
 import subprocess
 
 
 def parse_nvidia_smi(text):
-    """Primera GPU de `nvidia-smi --query-gpu=name,memory.total,driver_version`."""
+    """First GPU from `nvidia-smi --query-gpu=name,memory.total,driver_version`."""
     for line in text.splitlines():
         parts = [p.strip() for p in line.split(",")]
         if len(parts) >= 3 and parts[0]:
@@ -17,7 +17,7 @@ def parse_nvidia_smi(text):
 
 
 def nvidia_gpu():
-    """Datos de la GPU NVIDIA, o None si no hay (o no anda el driver)."""
+    """NVIDIA GPU details, or None if there is none (or the driver is not working)."""
     try:
         out = subprocess.run(
             ["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
@@ -31,14 +31,14 @@ def nvidia_gpu():
 
 
 def asr_device(force_cpu, system, has_nvidia, has_cuda_libs):
-    """ctranslate2 solo usa GPU con CUDA: en macOS siempre va por CPU."""
+    """ctranslate2 only uses a GPU through CUDA: on macOS it always runs on CPU."""
     if force_cpu or system == "Darwin":
         return "cpu"
     return "cuda" if has_nvidia and has_cuda_libs else "cpu"
 
 
 def diar_device(force_cpu, system, machine, has_nvidia):
-    """pyannote usa CUDA con NVIDIA y MPS en Apple Silicon."""
+    """pyannote uses CUDA with NVIDIA and MPS on Apple Silicon."""
     if force_cpu:
         return "cpu"
     if system == "Darwin":
@@ -47,11 +47,11 @@ def diar_device(force_cpu, system, machine, has_nvidia):
 
 
 def torch_backend(system, has_nvidia):
-    """Valor de `uv pip install --torch-backend` para el entorno de voces.
+    """Value of `uv pip install --torch-backend` for the diarization environment.
 
-    None deja el torch por defecto de PyPI: en Linux ya trae CUDA y en macOS trae
-    MPS. En Windows el de PyPI es solo CPU, así que con NVIDIA se reinstala desde
-    el índice de PyTorch; "auto" hace que uv elija el build de CUDA según el
-    driver que reporta nvidia-smi.
+    None keeps the default torch from PyPI: on Linux it already ships with CUDA
+    and on macOS with MPS. On Windows the PyPI one is CPU only, so with NVIDIA it
+    is reinstalled from the PyTorch index; "auto" makes uv pick the CUDA build
+    from the driver reported by nvidia-smi.
     """
     return "auto" if system == "Windows" and has_nvidia else None

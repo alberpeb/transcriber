@@ -1,7 +1,7 @@
-"""Paso diarización — corre en el entorno de pyannote (torch).
+"""Diarization step — runs in the pyannote environment (torch).
 
-Va en un proceso y un entorno aparte del ASR a propósito: ctranslate2 usa CUDA 12
-y el torch que trae pyannote viene con otro CUDA; juntos se pisan cuDNN.
+It goes in a separate process and environment from ASR on purpose: ctranslate2
+uses CUDA 12 and pyannote's torch ships another CUDA; together their cuDNN clash.
 """
 
 import json
@@ -10,7 +10,7 @@ import sys
 import wave
 
 MODEL = "pyannote/speaker-diarization-community-1"
-SMALL_GPU_GB = 6.0      # por debajo de esto, un batch de 32 no entra
+SMALL_GPU_GB = 6.0      # below this, a batch of 32 does not fit
 SMALL_BATCH = 8
 
 
@@ -19,11 +19,11 @@ def log(msg):
 
 
 def batch_size_for(vram_gb, current, override=None):
-    """Batch de segmentación y embeddings; None deja el que trae el modelo.
+    """Segmentation and embedding batch; None keeps the model's own.
 
-    En GPUs de 4 GB el batch que configura el modelo llena la memoria: la corrida
-    termina bien, pero llena el log de avisos de OOM del allocator de CUDA. Solo
-    se baja, nunca se sube (salvo que lo pidan con TRANSCRIBER_DIAR_BATCH).
+    On 4 GB GPUs the batch set by the model fills the memory: the run finishes
+    fine, but it floods the log with OOM warnings from the CUDA allocator. It is
+    only lowered, never raised (unless asked for with TRANSCRIBER_DIAR_BATCH).
     """
     if override:
         return max(1, int(override))
@@ -34,7 +34,7 @@ def batch_size_for(vram_gb, current, override=None):
 
 
 def resolve_device(requested, cuda_ok, mps_ok):
-    """Baja a CPU si el dispositivo pedido no está disponible en este torch."""
+    """Fall back to CPU if the requested device is not available in this torch."""
     if requested == "cuda" and not cuda_ok:
         return "cpu"
     if requested == "mps" and not mps_ok:
@@ -44,11 +44,11 @@ def resolve_device(requested, cuda_ok, mps_ok):
 
 def token_help():
     return (
-        "No pude bajar el modelo de voces. Hace falta:\n"
-        f"  1. Aceptar las condiciones en https://huggingface.co/{MODEL}\n"
-        "  2. Un token de lectura (https://huggingface.co/settings/tokens) en la\n"
-        "     variable HF_TOKEN, o haber corrido `hf auth login`.\n"
-        "Corré `transcriber doctor` para ver qué falta."
+        "Could not download the diarization model. You need:\n"
+        f"  1. To accept the conditions at https://huggingface.co/{MODEL}\n"
+        "  2. A read token (https://huggingface.co/settings/tokens) in the\n"
+        "     HF_TOKEN variable, or to have run `hf auth login`.\n"
+        "Run `transcriber doctor` to see what is missing."
     )
 
 
@@ -59,7 +59,7 @@ def main(argv):
 
     wav, device, min_spk, max_spk, out = argv[:5]
 
-    # Si a MPS le falta alguna operación, que caiga a CPU en vez de abortar.
+    # If MPS lacks some operation, fall back to CPU instead of aborting.
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
     import torch
@@ -68,11 +68,11 @@ def main(argv):
     mps_ok = getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available()
     actual = resolve_device(device, torch.cuda.is_available(), mps_ok)
     if actual != device:
-        log(f"      Aviso: '{device}' no está disponible en este entorno; voy por CPU "
-            "(~1x tiempo real). Revisá con `transcriber doctor`.")
+        log(f"      Warning: '{device}' is not available in this environment; using CPU "
+            "(~1x real time). Check with `transcriber doctor`.")
         device = actual
 
-    # token=None hace que huggingface_hub use el token guardado por `hf auth login`.
+    # token=None makes huggingface_hub use the token saved by `hf auth login`.
     try:
         pipeline = Pipeline.from_pretrained(MODEL, token=os.environ.get("HF_TOKEN") or None)
     except Exception as e:
@@ -98,13 +98,14 @@ def main(argv):
     if max_spk != "-":
         kwargs["max_speakers"] = int(max_spk)
 
-    # El WAV ya es 16 kHz mono PCM de 16 bits: se carga con la stdlib y se le pasa
-    # a pyannote en memoria. Así no depende de torchcodec ni de las librerías
-    # compartidas de FFmpeg, que en Windows y macOS suelen no estar.
+    # The WAV is already 16 kHz mono 16-bit PCM: it is loaded with the standard
+    # library and handed to pyannote in memory. That way it does not depend on
+    # torchcodec or on FFmpeg's shared libraries, which are usually missing on
+    # Windows and macOS.
     with wave.open(wav, "rb") as w:
         rate, channels = w.getframerate(), w.getnchannels()
         if w.getsampwidth() != 2:
-            raise SystemExit("El WAV tiene que ser PCM de 16 bits.")
+            raise SystemExit("The WAV must be 16-bit PCM.")
         frames = bytearray(w.readframes(w.getnframes()))
     waveform = torch.frombuffer(frames, dtype=torch.int16).float() / 32768.0
     waveform = waveform.reshape(-1, channels).mean(dim=1).unsqueeze(0)
@@ -119,10 +120,10 @@ def main(argv):
     except Exception as e:
         if device != "mps":
             raise
-        log(f"      Aviso: falló en MPS ({type(e).__name__}); reintento en CPU.")
+        log(f"      Warning: failed on MPS ({type(e).__name__}); retrying on CPU.")
         output = run("cpu")
 
-    # pyannote 4 devuelve un DiarizeOutput; la anotación está en speaker_diarization.
+    # pyannote 4 returns a DiarizeOutput; the annotation is in speaker_diarization.
     ann = output.speaker_diarization
     turns = [
         {"start": seg.start, "end": seg.end, "speaker": label}
@@ -135,9 +136,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    # Este archivo se ejecuta por ruta: Python pone su carpeta primera en sys.path
-    # y los módulos del paquete (util.py, paths.py...) taparían a cualquier otro
-    # que se llame igual. Se saca antes de importar nada pesado.
+    # This file is run by path: Python puts its folder first on sys.path, and the
+    # package's modules (util.py, paths.py...) would shadow any other module with
+    # the same name. It is removed before importing anything heavy.
     _here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _here]
     sys.exit(main(sys.argv[1:]))

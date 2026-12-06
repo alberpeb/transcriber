@@ -1,16 +1,16 @@
-"""Paso ASR — corre en el entorno de faster-whisper (ctranslate2, CUDA 12).
+"""ASR step — runs in the faster-whisper environment (ctranslate2, CUDA 12).
 
-Además de transcribir:
+Besides transcribing:
 
-- Detecta el idioma votando sobre varias ventanas repartidas en el audio. Whisper
-  solo mira los primeros 30 s, y un programa que arranca con música salía
-  detectado como inglés (y todo traducido).
-- Vuelve a decodificar por separado cualquier tramo largo que haya quedado sin
-  texto. Whisper a veces se saltea audio bajo o con ruido, y así no se pierde
-  habla real (ya pasó: un tramo de 6 minutos salió casi vacío).
+- It detects the language by voting over several windows spread across the
+  audio. Whisper only looks at the first 30 s, and a show that starts with
+  music came out detected as English (and all translated).
+- It decodes again, on its own, any long stretch that was left without text.
+  Whisper sometimes skips quiet or noisy audio, and this way real speech is not
+  lost (it has happened: a 6-minute stretch came out almost empty).
 
-Las funciones puras de arriba no importan faster-whisper: se pueden testear sin
-el entorno pesado.
+The pure functions at the top do not import faster-whisper: they can be tested
+without the heavy environment.
 """
 
 import argparse
@@ -21,9 +21,9 @@ import wave
 from pathlib import Path
 
 SAMPLE_RATE = 16000
-GAP = 40.0                      # segundos sin ninguna palabra que disparan el reintento
-WINDOW = 30.0                   # lo que Whisper mira para detectar el idioma
-POSITIONS = (0.1, 0.5, 0.9)     # dónde se paran las ventanas, como fracción del audio
+GAP = 40.0                      # seconds without a single word that trigger a retry
+WINDOW = 30.0                   # what Whisper looks at to detect the language
+POSITIONS = (0.1, 0.5, 0.9)     # where the windows sit, as a fraction of the audio
 LOW_CONFIDENCE = 0.6
 
 
@@ -32,7 +32,7 @@ def log(msg):
 
 
 def add_dll_dirs():
-    """Windows: registra las DLL de cuBLAS y cuDNN antes de importar ctranslate2."""
+    """Windows: register the cuBLAS and cuDNN DLLs before importing ctranslate2."""
     if not hasattr(os, "add_dll_directory"):
         return
     for d in os.environ.get("TRANSCRIBER_DLL_DIRS", "").split(os.pathsep):
@@ -41,17 +41,18 @@ def add_dll_dirs():
 
 
 def load_wav(path):
-    """WAV de 16 kHz PCM de 16 bits -> float32 mono en [-1, 1].
+    """16 kHz 16-bit PCM WAV -> mono float32 in [-1, 1].
 
-    Se lee con la stdlib y numpy en vez de con el decodificador de faster-whisper:
-    ese usa PyAV, y faster-whisper 1.2.1 se rompe con las versiones nuevas de PyAV.
-    Como el WAV ya lo dejó ffmpeg en el formato justo, da exactamente lo mismo.
+    It is read with the standard library and numpy instead of faster-whisper's
+    decoder: that one uses PyAV, and faster-whisper 1.2.1 breaks with recent PyAV
+    versions. Since ffmpeg already left the WAV in the exact format, the result
+    is the same.
     """
     import numpy as np
 
     with wave.open(str(path), "rb") as w:
         if w.getsampwidth() != 2 or w.getframerate() != SAMPLE_RATE:
-            raise SystemExit("El WAV tiene que ser PCM de 16 bits a 16 kHz.")
+            raise SystemExit("The WAV must be 16-bit PCM at 16 kHz.")
         channels = w.getnchannels()
         data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
     if channels > 1:
@@ -60,7 +61,7 @@ def load_wav(path):
 
 
 def find_gaps(words, duration, gap=GAP):
-    """Tramos (inicio, fin) de más de `gap` segundos sin una sola palabra."""
+    """Stretches (start, end) longer than `gap` seconds without a single word."""
     gaps, cursor = [], 0.0
     for w in words:
         if w["start"] - cursor > gap:
@@ -72,7 +73,7 @@ def find_gaps(words, duration, gap=GAP):
 
 
 def language_windows(duration, window=WINDOW, positions=POSITIONS):
-    """Inicio, en segundos, de cada ventana donde se detecta el idioma."""
+    """Start, in seconds, of each window where the language is detected."""
     if duration <= window:
         return [0.0]
     starts = []
@@ -84,11 +85,11 @@ def language_windows(duration, window=WINDOW, positions=POSITIONS):
 
 
 def vote_language(votes):
-    """Elige el idioma sumando las probabilidades de todas las ventanas.
+    """Pick the language by adding up the probabilities of all the windows.
 
-    `votes` es una lista con un dict {idioma: probabilidad} por ventana.
-    Devuelve (idioma, confianza, unánime). La confianza es la probabilidad media
-    del ganador: si una ventana cayó en música y votó otra cosa, baja.
+    `votes` is a list with one {language: probability} dict per window.
+    Returns (language, confidence, unanimous). Confidence is the winner's mean
+    probability: if a window landed on music and voted something else, it drops.
     """
     votes = [v for v in votes if v]
     if not votes:
@@ -103,12 +104,12 @@ def vote_language(votes):
 
 
 def detect_window(model, chunk):
-    """Probabilidades de idioma de un tramo de hasta 30 s."""
+    """Language probabilities for a stretch of up to 30 s."""
     if hasattr(model, "detect_language"):            # faster-whisper >= 1.1
         _, _, probs = model.detect_language(audio=chunk)
     else:
-        # transcribe() detecta el idioma antes de devolver; los segmentos son un
-        # generador que no se consume, así que no decodifica nada.
+        # transcribe() detects the language before returning; the segments are a
+        # generator that is never consumed, so nothing gets decoded.
         _, info = model.transcribe(chunk, vad_filter=False)
         probs = info.all_language_probs or [(info.language, info.language_probability)]
     return dict(probs)
@@ -130,14 +131,14 @@ def detect_language(model, audio, duration):
 
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="_asr.py")
-    p.add_argument("wav", help="WAV de 16 kHz mono PCM de 16 bits")
-    p.add_argument("out", help="JSON de salida")
+    p.add_argument("wav", help="16 kHz mono 16-bit PCM WAV")
+    p.add_argument("out", help="output JSON")
     p.add_argument("--model", default="large-v3-turbo")
     p.add_argument("--device", default="cpu", choices=("cuda", "cpu"))
     p.add_argument("--duration", type=float, required=True)
     p.add_argument("--language", default=None)
-    p.add_argument("--prompt", default=None, help="archivo con el initial_prompt")
-    p.add_argument("--threads", type=int, default=0, help="hilos en CPU (0: los que elija)")
+    p.add_argument("--prompt", default=None, help="file with the initial_prompt")
+    p.add_argument("--threads", type=int, default=0, help="CPU threads (0: let it choose)")
     return p.parse_args(argv)
 
 
@@ -152,7 +153,7 @@ def main(argv):
     add_dll_dirs()
     from faster_whisper import WhisperModel
 
-    # Sesga el reconocimiento hacia los nombres y el vocabulario del proyecto.
+    # Bias recognition towards the project's names and vocabulary.
     initial_prompt = None
     if args.prompt and Path(args.prompt).exists():
         initial_prompt = Path(args.prompt).read_text(encoding="utf-8").strip() or None
@@ -163,25 +164,26 @@ def main(argv):
     )
 
     common = dict(
-        vad_filter=False,          # el VAD descartaba habla real en grabaciones del celu
+        vad_filter=False,          # VAD was dropping real speech in phone recordings
         word_timestamps=True,
         condition_on_previous_text=False,
         hallucination_silence_threshold=2,
         initial_prompt=initial_prompt,
     )
 
-    # El WAV ya viene en 16 kHz mono: se carga una vez y de ahí salen las ventanas
-    # de idioma y los recortes de los huecos.
+    # The WAV is already 16 kHz mono: it is loaded once, and the language windows
+    # and the gap slices come out of it.
     audio = load_wav(args.wav)
 
     confidence, votes = 1.0, []
     if not language:
         language, confidence, unanimous, votes = detect_language(model, audio, duration)
         detail = ", ".join(f"{v['language']} {v['probability']:.2f}" for v in votes)
-        log(f"      Idioma detectado: {language} (confianza {confidence:.2f}; ventanas: {detail})")
+        log(f"      Detected language: {language} "
+            f"(confidence {confidence:.2f}; windows: {detail})")
         if confidence < LOW_CONFIDENCE or not unanimous:
-            log(f"      Aviso: la detección de idioma no es segura. Si el texto sale "
-                f"mal o traducido, pasalo a mano: -l {language}")
+            log(f"      Warning: language detection is not reliable. If the text comes "
+                f"out wrong or translated, set it by hand: -l {language}")
 
     def decode(samples, offset=0.0):
         found, _ = model.transcribe(samples, language=language, **common)
@@ -198,7 +200,7 @@ def main(argv):
 
     segments, words = decode(audio)
 
-    # Tramos de más de 40 s sin una sola palabra: los reintenta aislados.
+    # Stretches longer than 40 s without a single word: retried on their own.
     gaps = find_gaps(words, duration)
     recovered = 0
     for start, end in gaps:
@@ -228,9 +230,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    # Este archivo se ejecuta por ruta: Python pone su carpeta primera en sys.path
-    # y los módulos del paquete (util.py, paths.py...) taparían a cualquier otro
-    # que se llame igual. Se saca antes de importar nada pesado.
+    # This file is run by path: Python puts its folder first on sys.path, and the
+    # package's modules (util.py, paths.py...) would shadow any other module with
+    # the same name. It is removed before importing anything heavy.
     _here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _here]
     main(sys.argv[1:])

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# transcribe-speakers — transcribe + identifica quién habla.
-# Corre el pipeline directo desde el clon, sin instalar el paquete. Lo normal es
-# usar el comando que deja `./install.sh`; esto queda para desarrollo y para que
-# los enlaces viejos de ~/.local/bin sigan andando después de un `git pull`.
+# transcribe-speakers — transcribe + tell who is speaking.
+# Runs the pipeline straight from the clone, without installing the package. The
+# normal way is the command that `./install.sh` leaves; this stays for development
+# and so the old ~/.local/bin links keep working after a `git pull`.
 set -euo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 REPO="$(dirname "$(dirname "$SELF")")"

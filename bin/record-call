@@ -1,48 +1,52 @@
 #!/usr/bin/env bash
-# record-call — graba una llamada mezclando lo que suena (el resto) con tu microfono.
+# record-call — records a call by mixing what is playing (the others) with your microphone.
 #
-#   record-call            graba hasta Ctrl+C en ~/Grabaciones/llamada-<fecha>.m4a
-#   record-call notas      mismo, pero el archivo se llama notas-<fecha>.m4a
-#   record-call -t         al terminar, lo pasa por `transcribe`
+#   record-call            records until Ctrl+C into ~/Recordings/call-<date>.m4a
+#   record-call notes      same, but the file is called notes-<date>.m4a
+#   record-call -t         when done, runs it through `transcribe`
 #
-# Toma el monitor del sink por defecto (las otras voces) y el source por defecto
-# (vos), y los mezcla en un solo archivo. Si cambias de auriculares a mitad de
-# llamada, cortá y volvé a arrancar: los dispositivos se resuelven al inicio.
+# It takes the monitor of the default sink (the other voices) and the default
+# source (you), and mixes them into one file. If you switch headphones mid-call,
+# stop and start again: the devices are resolved at the start.
 set -euo pipefail
 
-TRANSCRIBIR=0
-NOMBRE="llamada"
+TRANSCRIBE=0
+NAME="call"
 for a in "$@"; do
   case "$a" in
-    -t|--transcribe) TRANSCRIBIR=1 ;;
-    -*) echo "opcion desconocida: $a" >&2; exit 2 ;;
-    *)  NOMBRE="$a" ;;
+    -t|--transcribe) TRANSCRIBE=1 ;;
+    -*) echo "unknown option: $a" >&2; exit 2 ;;
+    *)  NAME="$a" ;;
   esac
 done
 
-DIR="${RECORD_CALL_DIR:-$HOME/Grabaciones}"
+# v0.1 recorded into ~/Grabaciones: if that folder exists it keeps being used.
+if [[ -z "${RECORD_CALL_DIR:-}" && -d "$HOME/Grabaciones" ]]; then
+  RECORD_CALL_DIR="$HOME/Grabaciones"
+fi
+DIR="${RECORD_CALL_DIR:-$HOME/Recordings}"
 mkdir -p "$DIR"
-OUT="$DIR/${NOMBRE}-$(date +%Y-%m-%d_%H%M).m4a"
+OUT="$DIR/${NAME}-$(date +%Y-%m-%d_%H%M).m4a"
 
 SINK="$(pactl get-default-sink)"
 MIC="$(pactl get-default-source)"
 MON="${SINK}.monitor"
 
-# si el source por defecto ya es un monitor, no lo mezcles contra si mismo
+# if the default source is already a monitor, do not mix it against itself
 if [[ "$MIC" == *.monitor ]]; then
-  echo "El source por defecto es un monitor, no un microfono. Grabo solo la salida." >&2
+  echo "The default source is a monitor, not a microphone. Recording the output only." >&2
   MIC=""
 fi
 
-echo "salida   : $MON"
-[[ -n "$MIC" ]] && echo "microfono: $MIC"
-echo "archivo  : $OUT"
-echo "Ctrl+C para terminar."
+echo "output    : $MON"
+[[ -n "$MIC" ]] && echo "microphone: $MIC"
+echo "file      : $OUT"
+echo "Ctrl+C to stop."
 echo
 
 if [[ -n "$MIC" ]]; then
-  # amix con dropout_transition alto: si una punta se queda muda un rato, no sube
-  # el volumen de la otra para compensar
+  # amix with dropout_transition=0: if one side goes quiet for a while, it does
+  # not raise the other one's volume to compensate
   ffmpeg -hide_banner -loglevel warning \
     -f pulse -i "$MON" \
     -f pulse -i "$MIC" \
@@ -54,9 +58,9 @@ else
 fi
 
 echo
-echo "Guardado: $OUT  ($(du -h "$OUT" | cut -f1))"
+echo "Saved: $OUT  ($(du -h "$OUT" | cut -f1))"
 
-if [[ "$TRANSCRIBIR" == "1" ]]; then
-  echo "Transcribiendo..."
+if [[ "$TRANSCRIBE" == "1" ]]; then
+  echo "Transcribing..."
   transcribe "$OUT"
 fi
